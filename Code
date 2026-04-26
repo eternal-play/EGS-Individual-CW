@@ -27,12 +27,11 @@ Time_Step =1
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 # Read CVS file (Must be in the same folder)
-df  =pd.read_csv('caseB_grid_battery_market_hourly.csv', parse_dates=['timestamp'])
+df =pd.read_csv('caseB_grid_battery_market_hourly.csv', parse_dates=['timestamp'])
 # Convert from GBP/MWh to GBP/kWh by /1000
 lam =df['day_ahead_price_gbp_per_mwh'].values /1000
 T =len(lam)
-print(f"Data loaded: T = {T} h and "
-      f"price range £{lam.min()*1000:.2f}–£{lam.max()*1000:.2f}/MWh")
+print(f"Data loaded: T = {T} h and "f"price range £{lam.min()*1000:.2f}–£{lam.max()*1000:.2f}/MWh")
 
 #%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 #Build the LP Solver using the imported scipy HiGHS
@@ -40,7 +39,7 @@ print(f"Data loaded: T = {T} h and "
 _n= 3 * T # Total N of decision variables throughout the code --> 3x T as there are 3 variables to solve for
 
 # Step 1: Build static constraint matrices using E[t] − E[t-1] − η_ch·Pch[t]·Δt + Pdis[t]/η_dis·Δt = 0
-A_energy_balance= lil_matrix((T, _n))  # equality
+A_energy_balance= lil_matrix((T, _n)) # the equality
 b_energy_balance= np.zeros(T)
 for i in range(T):
     A_energy_balance[i,i]= -One_Way_Charge_Eff # --> Pch[t]
@@ -48,26 +47,26 @@ for i in range(T):
     A_energy_balance[i,2*T+i]= 1 # --> E[t]
     if i > 0:
         A_energy_balance[i, 2*T+i-1]= -1 # --> E[t-1]
-b_energy_balance[0]= Initial_SOC   # initial condition: E[0] − η_ch·Pch[0] + Pdis[0]/η_dis = Initial_SOC
+b_energy_balance[0]= Initial_SOC # initial condition: E[0] − η_ch·Pch[0] + Pdis[0]/η_dis = Initial_SOC
 A_energy_balance= A_energy_balance.tocsr()
 
-# Configure the inequality end-of-horizon:  −E[T-1] ≤ −Initial_SOC --> E[T-1] ≥ Initial_SOC
+# Configure the inequality end-of-horizon: −E[T-1] ≤ −Initial_SOC --> E[T-1] ≥ Initial_SOC
 A_terminal_SOC= lil_matrix((1, _n))
 A_terminal_SOC[0, 3*T-1]= -1
 b_terminal_SOC= np.array([-Initial_SOC])
 A_terminal_SOC= A_terminal_SOC.tocsr()
 
-# Variable bounds: 0 ≤ Pch ≤ Max_Charge_P,  0 ≤ Pdis ≤ Max_Discharge_P,  SOC_min ≤ E ≤ Energy_cap
+# Variable bounds: 0 ≤ Pch ≤ Max_Charge_P, 0 ≤ Pdis ≤ Max_Discharge_P, SOC_min ≤ E ≤ Energy_cap
 _lb= np.zeros(_n); _ub = np.full(_n, np.inf)
 _ub[:T]= Max_Charge_P; _ub[T:2*T] = Max_Discharge_P
-_ub[2*T:]= Energy_cap; _lb[2*T:]  = SOC_min
+_ub[2*T:]= Energy_cap; _lb[2*T:] = SOC_min
 _bounds= list(zip(_lb, _ub))
 
 def solve_lp(lam, C_deg=0):
     c= np.zeros(_n)
-    c[:T]=  lam / One_Way_Charge_Eff * Time_Step + C_deg * Time_Step # Max_charge_P--> energy cost + deg penalty
+    c[:T]= lam / One_Way_Charge_Eff * Time_Step + C_deg * Time_Step # Max_charge_P--> energy cost + deg penalty
     c[T:2*T]= -lam * One_Way_DisCharge_Eff * Time_Step + C_deg * Time_Step # Max_discharge_P--> −revenue + deg penalty
-    #c[2*T:] = 0  (SOC state, no direct cost)
+    #c[2*T:] = 0 (SOC state, no direct cost)
     res = linprog(c, A_ub=A_terminal_SOC, b_ub=b_terminal_SOC, A_eq=A_energy_balance, b_eq=b_energy_balance, bounds=_bounds, method='highs')
     x= res.x
     p_ch_v= x[:T]
